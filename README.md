@@ -97,7 +97,7 @@ Video clip entries also accept `fade_in` and `fade_out` values in seconds (up to
 
 ### Automated checks
 
-GitHub Actions runs Python compilation and the API test suite for feature branches and pull requests. Install local development dependencies with `pip install -r requirements-dev.txt`, then run `pytest -q`.
+GitHub Actions runs Python compilation and the API test suite for feature branches and pull requests. CI tests set the repository root on Python's import path. Install local development dependencies with `pip install -r requirements-dev.txt`, then run `pytest -q`.
 
 
 ### Export settings
