@@ -66,6 +66,12 @@ class ProjectRename(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
+class ProjectSettingsUpdate(BaseModel):
+    aspect: str = Field(default="original")
+    resolution: str = Field(default="1080p")
+    fps: int = Field(default=30)
+
+
 class ClipCreate(BaseModel):
     media_id: str = Field(min_length=1, max_length=64)
     start: float = Field(default=0, ge=0)
@@ -143,6 +149,28 @@ def rename_project(project_id: str, body: ProjectRename, x_api_key: Optional[str
         project["version"] += 1
         _write_project(project)
     return project
+
+
+@router.patch("/projects/{project_id}/settings")
+def update_project_settings(
+    project_id: str,
+    body: ProjectSettingsUpdate,
+    x_api_key: Optional[str] = Header(default=None),
+):
+    _check_key(x_api_key)
+    if body.aspect not in {"original", "9:16", "1:1", "16:9"}:
+        raise HTTPException(400, "aspect must be original, 9:16, 1:1 or 16:9.")
+    if body.resolution not in {"720p", "1080p", "4k"}:
+        raise HTTPException(400, "resolution must be 720p, 1080p or 4k.")
+    if body.fps not in {24, 25, 30, 50, 60}:
+        raise HTTPException(400, "fps must be 24, 25, 30, 50 or 60.")
+    with _store_lock:
+        project = _read_project(project_id)
+        project["settings"].update({"aspect": body.aspect, "resolution": body.resolution, "fps": body.fps})
+        project["updated_at"] = datetime.now(timezone.utc).isoformat()
+        project["version"] += 1
+        _write_project(project)
+    return {"settings": project["settings"], "project_version": project["version"]}
 
 
 @router.post("/projects/{project_id}/media")
