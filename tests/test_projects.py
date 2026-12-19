@@ -97,7 +97,7 @@ def test_render_builds_mp4_and_mixes_audio(client, monkeypatch):
         json={"media_id": video["id"], "duration": 3, "fade_in": 0.5, "fade_out": 0.5},
     )
     assert clip.status_code == 200
-    captions = upload_media(client, project["id"], "captions.srt", b"1\\n00:00:00,000 --> 00:00:02,000\\nTest caption\\n")
+    captions = upload_media(client, project["id"], "captions.srt", ("1\n00:00:00,000 --> 00:00:02,000\nTest caption\n").encode())
     caption_response = client.put(
         f"/v1/projects/{project['id']}/captions",
         headers=headers(),
