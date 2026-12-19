@@ -98,3 +98,12 @@ Video clip entries also accept `fade_in` and `fade_out` values in seconds (up to
 ### Automated checks
 
 GitHub Actions runs Python compilation and the API test suite for feature branches and pull requests. Install local development dependencies with `pip install -r requirements-dev.txt`, then run `pytest -q`.
+
+
+### Export settings
+
+Set a project's export profile with `PATCH /v1/projects/{project_id}/settings` and JSON body `{"aspect":"9:16","resolution":"1080p","fps":30}`. Supported aspect ratios are original, 9:16, 1:1 and 16:9; resolutions are 720p, 1080p and 4k; frame rates are 24, 25, 30, 50 and 60.
+
+### ChatGPT Actions
+
+An importable OpenAPI schema is provided in `openapi.yaml`. Follow `CHATGPT_SETUP.md` to connect a custom GPT Action after deploying the service and setting the API key. Replace the example Render URL in the schema with the real service URL before importing it.
