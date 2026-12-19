@@ -72,6 +72,14 @@ class ClipCreate(BaseModel):
     duration: float = Field(gt=0)
     source_start: float = Field(default=0, ge=0)
     track: int = Field(default=0, ge=0, le=20)
+    fade_in: float = Field(default=0, ge=0, le=10)
+    fade_out: float = Field(default=0, ge=0, le=10)
+
+
+class CaptionAttach(BaseModel):
+    media_id: str = Field(min_length=1, max_length=64)
+    font_size: int = Field(default=24, ge=12, le=72)
+    position: str = Field(default="bottom")
 
 
 class AudioTrackCreate(BaseModel):
@@ -203,6 +211,8 @@ def add_timeline_clip(
             "duration": body.duration,
             "source_start": body.source_start,
             "track": body.track,
+            "fade_in": body.fade_in,
+            "fade_out": body.fade_out,
         }
         project["timeline"]["clips"].append(clip)
         project["timeline"]["duration"] = max(
@@ -238,6 +248,48 @@ def remove_timeline_clip(
         project["version"] += 1
         _write_project(project)
     return {"timeline": project["timeline"], "project_version": project["version"]}
+
+
+@router.put("/projects/{project_id}/captions")
+def attach_project_captions(
+    project_id: str,
+    body: CaptionAttach,
+    x_api_key: Optional[str] = Header(default=None),
+):
+    _check_key(x_api_key)
+    with _store_lock:
+        project = _read_project(project_id)
+        media = next((item for item in project["media"] if item["id"] == body.media_id), None)
+        if not media:
+            raise HTTPException(404, "Caption asset not found in this project.")
+        if Path(media["filename"]).suffix.lower() != ".srt":
+            raise HTTPException(400, "Captions must be uploaded as an .srt file.")
+        if body.position not in {"top", "bottom"}:
+            raise HTTPException(400, "Caption position must be top or bottom.")
+        project["settings"]["captions"] = {
+            "media_id": body.media_id,
+            "font_size": body.font_size,
+            "position": body.position,
+        }
+        project["updated_at"] = datetime.now(timezone.utc).isoformat()
+        project["version"] += 1
+        _write_project(project)
+    return {"captions": project["settings"]["captions"], "project_version": project["version"]}
+
+
+@router.delete("/projects/{project_id}/captions")
+def remove_project_captions(
+    project_id: str,
+    x_api_key: Optional[str] = Header(default=None),
+):
+    _check_key(x_api_key)
+    with _store_lock:
+        project = _read_project(project_id)
+        project["settings"].pop("captions", None)
+        project["updated_at"] = datetime.now(timezone.utc).isoformat()
+        project["version"] += 1
+        _write_project(project)
+    return {"captions": None, "project_version": project["version"]}
 
 
 @router.post("/projects/{project_id}/audio")
@@ -398,6 +450,8 @@ def render_project(
                 ], timeout=300)
                 segment_paths.append(gap_path)
 
+            if float(clip.get("fade_in", 0)) > duration or float(clip.get("fade_out", 0)) > duration:
+                raise HTTPException(400, f"Timeline clip {index + 1} fade duration exceeds clip duration.")
             segment_path = temp_dir / f"segment_{len(segment_paths):03d}.mp4"
             if aspect == "9:16":
                 vf = f"scale={int(height*9/16)}:{height}:force_original_aspect_ratio=increase,crop={int(height*9/16)}:{height},setsar=1,fps={fps},format=yuv420p"
@@ -408,6 +462,13 @@ def render_project(
                 vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps={fps},format=yuv420p"
             else:
                 vf = f"scale=-2:{height}:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1,fps={fps},format=yuv420p"
+            clip_fades = []
+            if clip.get("fade_in", 0):
+                clip_fades.append(f"fade=t=in:st=0:d={float(clip['fade_in'])}")
+            if clip.get("fade_out", 0):
+                clip_fades.append(f"fade=t=out:st={max(0, duration - float(clip['fade_out']))}:d={float(clip['fade_out'])}")
+            if clip_fades:
+                vf += "," + ",".join(clip_fades)
             _run_ffmpeg([
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-ss", str(source_start), "-i", str(source), "-t", str(duration),
@@ -425,13 +486,31 @@ def render_project(
             encoding="utf-8",
         )
         video_only_path = temp_dir / "video-only.mp4"
-        _run_ffmpeg([
+        concat_command = [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "concat", "-safe", "1", "-i", str(concat_file),
+        ]
+        caption_settings = settings.get("captions")
+        if caption_settings:
+            caption_media = media_by_id.get(caption_settings.get("media_id"))
+            if not caption_media or Path(caption_media.get("filename", "")).suffix.lower() != ".srt":
+                raise HTTPException(400, "Project caption file is missing or invalid.")
+            caption_path = (MEDIA_DIR / caption_media.get("storage_name", "")).resolve()
+            if caption_path.parent != MEDIA_DIR.resolve() or not caption_path.is_file():
+                raise HTTPException(400, "Project caption file is missing.")
+            font_size = int(caption_settings.get("font_size", 24))
+            alignment = 8 if caption_settings.get("position") == "top" else 2
+            safe_caption_path = str(caption_path).replace("\\", "\\\\").replace(":", "\\:")
+            concat_command += [
+                "-vf",
+                f"subtitles=filename='{safe_caption_path}':force_style='FontName=DejaVu Sans,FontSize={font_size},Outline=2,Shadow=1,Alignment={alignment}'",
+            ]
+        concat_command += [
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart",
             str(video_only_path),
-        ])
+        ]
+        _run_ffmpeg(concat_command)
 
         audio_tracks = project.get("timeline", {}).get("audio_tracks", [])
         if audio_tracks:
