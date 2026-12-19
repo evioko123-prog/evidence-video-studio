@@ -74,3 +74,12 @@ The project renderer now exports the current video timeline:
 - Clips are normalized and joined into one H.264 MP4.
 
 This first renderer is deliberately limited: clips must not overlap, audio is currently omitted (the output is silent), and this is not yet a multi-track compositor. The endpoint may take a long time for large or 4K source files. Configure persistent storage using `EVIDENCE_DATA_DIR`; rendering uses temporary server disk space and cleans it after the download completes.
+
+
+### Audio tracks and music mixing
+
+Audio assets can be uploaded using the existing project media endpoint, then placed on the timeline:
+- `POST /v1/projects/{project_id}/audio` — JSON body: `{"media_id":"...","start":0,"duration":30,"source_start":0,"volume":0.7,"fade_in":1,"fade_out":2}`
+- `DELETE /v1/projects/{project_id}/audio/{track_id}` — remove a track.
+
+Audio tracks are mixed together during project rendering, positioned by timeline start time, trimmed to their source range, and support volume (0–2) plus fade-in/fade-out (seconds). The output video is retained for its full duration even when an audio track ends earlier. The first version uses uploaded audio files; it does not yet duck music automatically under speech, extract source clip audio, or provide a waveform UI.
