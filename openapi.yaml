@@ -62,7 +62,7 @@ components:
       type: object
       required: [aspect, resolution, fps]
       properties:
-        aspect: { type: string, enum: [original, "9:16", "1:1", "16:9] }
+        aspect: { type: string, enum: ["original", "9:16", "1:1", "16:9"] }
         resolution: { type: string, enum: [720p, 1080p, "4k"] }
         fps: { type: integer, enum: [24, 25, 30, 50, 60] }
 paths:
