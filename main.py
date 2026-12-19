@@ -162,3 +162,8 @@ async def edit_video(
         await video.close()
         if subtitle_file:
             await subtitle_file.close()
+
+
+# Project, media-library and timeline metadata API.
+from project_store import router as project_router
+app.include_router(project_router)
