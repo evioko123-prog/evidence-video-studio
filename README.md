@@ -62,3 +62,15 @@ All project endpoints use the same `X-API-Key` header as `/v1/edit`.
 Project JSON is stored in `EVIDENCE_DATA_DIR` (default `./data`); uploaded media is stored in its `media` subdirectory. Configure a persistent Render disk and set `EVIDENCE_DATA_DIR` to its mount path before relying on projects surviving deploys/restarts. Without a persistent disk, local container storage may be lost.
 
 This is an API foundation, not yet a rendered multi-track timeline. Clip metadata is saved, but the current export endpoint still renders one uploaded video at a time. Audio-track editing, transitions, captions/transcription, render-from-project, project deletion and a ChatGPT action connector remain future work. Keep the API key private; this starter does not yet provide per-user accounts or project-level authorization.
+
+
+### Project timeline rendering
+
+The project renderer now exports the current video timeline:
+- `POST /v1/projects/{project_id}/render` returns an MP4 download.
+- Clips are rendered in timeline order using each clip's source in-point and duration.
+- Gaps between clips are filled with black frames.
+- Export uses the project's resolution, aspect ratio and frame-rate settings.
+- Clips are normalized and joined into one H.264 MP4.
+
+This first renderer is deliberately limited: clips must not overlap, audio is currently omitted (the output is silent), and this is not yet a multi-track compositor. The endpoint may take a long time for large or 4K source files. Configure persistent storage using `EVIDENCE_DATA_DIR`; rendering uses temporary server disk space and cleans it after the download completes.
