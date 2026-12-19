@@ -6,7 +6,8 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
@@ -43,9 +44,10 @@ async def save_upload(upload: UploadFile, path: Path, limit=MAX_UPLOAD_BYTES):
         raise HTTPException(400, "An uploaded file was empty.")
 
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def home():
-    return {"service": "Evidence Video Studio", "version": "0.2.0", "docs": "/docs"}
+    with open("index.html", "r", encoding="utf-8") as file:
+        return file.read()
 
 
 @app.get("/health")
