@@ -352,7 +352,7 @@ def render_project(
 
         concat_file = temp_dir / "concat.txt"
         concat_file.write_text(
-            "".join(f"file '{path.name}'\\n" for path in segment_paths),
+            "".join(f"file '{path.name}'\n" for path in segment_paths),
             encoding="utf-8",
         )
         _run_ffmpeg([
