@@ -475,7 +475,7 @@ def render_project(
                 "-filter_complex", ";".join(filters),
                 "-map", "0:v:0", "-map", "[aout]",
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                "-shortest", "-movflags", "+faststart", str(audio_output),
+                "-t", str(cursor), "-movflags", "+faststart", str(audio_output),
             ])
             final_path = audio_output
         else:
