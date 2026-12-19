@@ -245,3 +245,132 @@ def download_project_media(
     if path.parent != MEDIA_DIR.resolve() or not path.is_file():
         raise HTTPException(404, "Media file not found.")
     return FileResponse(path, media_type=media["content_type"], filename=media["filename"])
+
+
+def _run_ffmpeg(command: list[str], timeout: int = 1800) -> None:
+    import subprocess
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        raise HTTPException(503, "FFmpeg/FFprobe is not installed on the server.")
+    except subprocess.TimeoutExpired:
+        raise HTTPException(408, "Timeline render timed out.")
+    if result.returncode != 0:
+        # Keep server paths and command details out of the API response.
+        raise HTTPException(422, "FFmpeg could not render the project. Check that every clip has a valid video stream and trim range.")
+
+
+@router.post("/projects/{project_id}/render")
+def render_project(
+    project_id: str,
+    x_api_key: Optional[str] = Header(default=None),
+):
+    """Render the project's video clips in timeline order to a silent MP4."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    _check_key(x_api_key)
+    with _store_lock:
+        project = _read_project(project_id)
+
+    clips = sorted(project.get("timeline", {}).get("clips", []), key=lambda item: (item["start"], item["id"]))
+    if not clips:
+        raise HTTPException(400, "Add at least one video clip to the timeline before rendering.")
+    if len(clips) > 100:
+        raise HTTPException(400, "A project can contain at most 100 clips per render.")
+
+    media_by_id = {item["id"]: item for item in project.get("media", [])}
+    settings = project.get("settings", {})
+    resolution = settings.get("resolution", "1080p")
+    height = {"720p": 720, "1080p": 1080, "4k": 2160}.get(resolution)
+    fps = settings.get("fps", 30)
+    if height is None or fps not in {24, 25, 30, 50, 60}:
+        raise HTTPException(400, "Project export settings are invalid.")
+    aspect = settings.get("aspect", "original")
+    if aspect not in {"original", "9:16", "1:1", "16:9"}:
+        raise HTTPException(400, "Project aspect setting is invalid.")
+
+    temp_dir = Path(tempfile.mkdtemp(prefix="evidence-project-render-"))
+    output_path = temp_dir / "evidence-project.mp4"
+    segment_paths = []
+    cursor = 0.0
+    try:
+        for index, clip in enumerate(clips):
+            media = media_by_id.get(clip.get("media_id"))
+            if not media:
+                raise HTTPException(400, f"Timeline clip {index + 1} refers to missing media.")
+            source = (MEDIA_DIR / media.get("storage_name", "")).resolve()
+            if source.parent != MEDIA_DIR.resolve() or not source.is_file():
+                raise HTTPException(400, f"Source media for clip {index + 1} is missing.")
+            start = float(clip.get("start", 0))
+            duration = float(clip.get("duration", 0))
+            source_start = float(clip.get("source_start", 0))
+            if start < 0 or duration <= 0 or source_start < 0 or duration > 7200:
+                raise HTTPException(400, f"Timeline clip {index + 1} has an invalid trim range.")
+            if start < cursor - 0.001:
+                raise HTTPException(400, "Overlapping clips are not supported by this first renderer. Place clips sequentially.")
+            gap = start - cursor
+            if gap > 0.001:
+                gap_path = temp_dir / f"segment_{len(segment_paths):03d}.mp4"
+                if aspect == "9:16":
+                    width = int(height * 9 / 16)
+                elif aspect == "1:1":
+                    width = height
+                elif aspect == "16:9":
+                    width = int(height * 16 / 9)
+                else:
+                    width = int(height * 16 / 9)
+                _run_ffmpeg([
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                    "-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r={fps}:d={gap:.6f}",
+                    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(gap_path),
+                ], timeout=300)
+                segment_paths.append(gap_path)
+
+            segment_path = temp_dir / f"segment_{len(segment_paths):03d}.mp4"
+            if aspect == "9:16":
+                vf = f"scale={int(height*9/16)}:{height}:force_original_aspect_ratio=increase,crop={int(height*9/16)}:{height},setsar=1,fps={fps},format=yuv420p"
+            elif aspect == "1:1":
+                vf = f"scale={height}:{height}:force_original_aspect_ratio=increase,crop={height}:{height},setsar=1,fps={fps},format=yuv420p"
+            elif aspect == "16:9":
+                width = int(height * 16 / 9)
+                vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps={fps},format=yuv420p"
+            else:
+                vf = f"scale=-2:{height}:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1,fps={fps},format=yuv420p"
+            _run_ffmpeg([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-ss", str(source_start), "-i", str(source), "-t", str(duration),
+                "-map", "0:v:0", "-vf", vf, "-an",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-r", str(fps), "-movflags", "+faststart",
+                str(segment_path),
+            ])
+            segment_paths.append(segment_path)
+            cursor = start + duration
+
+        concat_file = temp_dir / "concat.txt"
+        concat_file.write_text(
+            "".join(f"file '{path.name}'\\n" for path in segment_paths),
+            encoding="utf-8",
+        )
+        _run_ffmpeg([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "concat", "-safe", "1", "-i", str(concat_file),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart",
+            str(output_path),
+        ])
+        return FileResponse(
+            str(output_path),
+            media_type="video/mp4",
+            filename=f"{project.get('name', 'evidence-project')}.mp4",
+            background=BackgroundTask(shutil.rmtree, str(temp_dir), ignore_errors=True),
+        )
+    except HTTPException:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    except Exception:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise HTTPException(500, "Project rendering failed.")
