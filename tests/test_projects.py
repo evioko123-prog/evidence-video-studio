@@ -134,3 +134,21 @@ def test_render_builds_mp4_and_mixes_audio(client, monkeypatch):
 def test_project_endpoints_require_api_key(client):
     response = client.get("/v1/projects")
     assert response.status_code == 401
+
+
+def test_update_export_settings(client):
+    project = create_project(client)
+    response = client.patch(
+        f"/v1/projects/{project['id']}/settings",
+        headers=headers(),
+        json={"aspect": "9:16", "resolution": "720p", "fps": 25},
+    )
+    assert response.status_code == 200
+    assert response.json()["settings"] == {"aspect": "9:16", "resolution": "720p", "fps": 25}
+
+    invalid = client.patch(
+        f"/v1/projects/{project['id']}/settings",
+        headers=headers(),
+        json={"aspect": "3:2", "resolution": "8k", "fps": 23},
+    )
+    assert invalid.status_code == 400
