@@ -15,6 +15,7 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/v1", tags=["projects"])
