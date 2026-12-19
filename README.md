@@ -61,7 +61,7 @@ All project endpoints use the same `X-API-Key` header as `/v1/edit`.
 ### Storage and current limitations
 Project JSON is stored in `EVIDENCE_DATA_DIR` (default `./data`); uploaded media is stored in its `media` subdirectory. Configure a persistent Render disk and set `EVIDENCE_DATA_DIR` to its mount path before relying on projects surviving deploys/restarts. Without a persistent disk, local container storage may be lost.
 
-This is an API foundation, not yet a rendered multi-track timeline. Clip metadata is saved, but the current export endpoint still renders one uploaded video at a time. Audio-track editing, transitions, captions/transcription, render-from-project, project deletion and a ChatGPT action connector remain future work. Keep the API key private; this starter does not yet provide per-user accounts or project-level authorization.
+This is an early project editor backend. It supports sequential video timeline rendering, uploaded audio-track mixing, SRT caption burn-in and per-clip fades. It is not yet a full multi-track video compositor and does not yet include automatic transcription, cross-dissolve transitions, project deletion, per-user accounts or a ChatGPT action connector. Keep the API key private; this starter does not yet provide per-user accounts or project-level authorization.
 
 
 ### Project timeline rendering
@@ -73,7 +73,7 @@ The project renderer now exports the current video timeline:
 - Export uses the project's resolution, aspect ratio and frame-rate settings.
 - Clips are normalized and joined into one H.264 MP4.
 
-This first renderer is deliberately limited: clips must not overlap, audio is currently omitted (the output is silent), and this is not yet a multi-track compositor. The endpoint may take a long time for large or 4K source files. Configure persistent storage using `EVIDENCE_DATA_DIR`; rendering uses temporary server disk space and cleans it after the download completes.
+This renderer is deliberately limited: video clips must not overlap, and clip fades currently fade to/from black rather than cross-dissolving between clips. Uploaded audio tracks are mixed into the export; original camera audio is not yet extracted automatically. The endpoint may take a long time for large or 4K source files. Configure persistent storage using `EVIDENCE_DATA_DIR`; rendering uses temporary server disk space and cleans it after the download completes.
 
 
 ### Audio tracks and music mixing
