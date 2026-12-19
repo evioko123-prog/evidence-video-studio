@@ -386,7 +386,7 @@ def render_project(
     project_id: str,
     x_api_key: Optional[str] = Header(default=None),
 ):
-    """Render the project's video clips in timeline order to a silent MP4."""
+    """Render the video timeline, captions and mixed audio tracks to an MP4."""
     import shutil
     import subprocess
     import tempfile
