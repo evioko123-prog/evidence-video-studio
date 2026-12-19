@@ -1,0 +1,251 @@
+openapi: 3.1.0
+info:
+  title: Evidence Video Studio API
+  version: 0.4.0
+  description: Create video projects, upload footage and audio, edit a sequential timeline, add SRT captions, and export MP4 files.
+servers:
+  - url: https://YOUR-RENDER-SERVICE.onrender.com
+    description: Replace with your deployed Render service URL.
+security:
+  - ApiKeyAuth: []
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    ProjectCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          default: Untitled project
+      additionalProperties: false
+    MediaUpload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+    ClipCreate:
+      type: object
+      required: [media_id, duration]
+      properties:
+        media_id: { type: string }
+        start: { type: number, minimum: 0, default: 0 }
+        duration: { type: number, exclusiveMinimum: 0 }
+        source_start: { type: number, minimum: 0, default: 0 }
+        track: { type: integer, minimum: 0, maximum: 20, default: 0 }
+        fade_in: { type: number, minimum: 0, maximum: 10, default: 0 }
+        fade_out: { type: number, minimum: 0, maximum: 10, default: 0 }
+    AudioTrackCreate:
+      type: object
+      required: [media_id, duration]
+      properties:
+        media_id: { type: string }
+        start: { type: number, minimum: 0, default: 0 }
+        duration: { type: number, exclusiveMinimum: 0 }
+        source_start: { type: number, minimum: 0, default: 0 }
+        volume: { type: number, minimum: 0, maximum: 2, default: 1 }
+        fade_in: { type: number, minimum: 0, maximum: 30, default: 0 }
+        fade_out: { type: number, minimum: 0, maximum: 30, default: 0 }
+    CaptionAttach:
+      type: object
+      required: [media_id]
+      properties:
+        media_id: { type: string }
+        font_size: { type: integer, minimum: 12, maximum: 72, default: 24 }
+        position: { type: string, enum: [top, bottom], default: bottom }
+    ProjectSettings:
+      type: object
+      required: [aspect, resolution, fps]
+      properties:
+        aspect: { type: string, enum: ["original", "9:16", "1:1", "16:9"] }
+        resolution: { type: string, enum: [720p, 1080p, "4k"] }
+        fps: { type: integer, enum: [24, 25, 30, 50, 60] }
+paths:
+  /health:
+    get:
+      operationId: healthCheck
+      security: []
+      summary: Check whether the editor API is running
+      responses:
+        "200": { description: Service is healthy }
+  /v1/projects:
+    post:
+      operationId: createProject
+      summary: Create a new video project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectCreate" }
+      responses:
+        "200": { description: Created project }
+    get:
+      operationId: listProjects
+      summary: List saved projects
+      responses:
+        "200": { description: Project list }
+  /v1/projects/{project_id}:
+    parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getProject
+      summary: Get project details and timeline
+      responses:
+        "200": { description: Project details }
+    patch:
+      operationId: renameProject
+      summary: Rename a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 120 }
+      responses:
+        "200": { description: Updated project }
+  /v1/projects/{project_id}/settings:
+    patch:
+      operationId: updateProjectSettings
+      summary: Set aspect ratio, resolution and frame rate
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectSettings" }
+      responses:
+        "200": { description: Updated export settings }
+  /v1/projects/{project_id}/media:
+    post:
+      operationId: uploadProjectMedia
+      summary: Upload a video, audio file or SRT subtitle file to a project
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/MediaUpload" }
+      responses:
+        "200": { description: Uploaded media metadata }
+  /v1/projects/{project_id}/clips:
+    post:
+      operationId: addTimelineClip
+      summary: Add a video clip to the timeline
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClipCreate" }
+      responses:
+        "200": { description: Timeline updated }
+  /v1/projects/{project_id}/clips/{clip_id}:
+    delete:
+      operationId: removeTimelineClip
+      summary: Remove a video clip from the timeline
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+        - in: path
+          name: clip_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Timeline updated }
+  /v1/projects/{project_id}/audio:
+    post:
+      operationId: addAudioTrack
+      summary: Add a background music or voiceover track
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AudioTrackCreate" }
+      responses:
+        "200": { description: Audio track added }
+  /v1/projects/{project_id}/audio/{track_id}:
+    delete:
+      operationId: removeAudioTrack
+      summary: Remove an audio track
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+        - in: path
+          name: track_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Audio track removed }
+  /v1/projects/{project_id}/captions:
+    put:
+      operationId: attachCaptions
+      summary: Burn an uploaded SRT caption file into the export
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CaptionAttach" }
+      responses:
+        "200": { description: Captions attached }
+    delete:
+      operationId: removeCaptions
+      summary: Remove burned-in captions
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Captions removed }
+  /v1/projects/{project_id}/render:
+    post:
+      operationId: renderProject
+      summary: Render the current project timeline to an MP4 and return the file
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Rendered MP4 video
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
