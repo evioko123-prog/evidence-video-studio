@@ -1,0 +1,136 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evidence Video Studio</title>
+<style>
+body {
+  background: #080d18;
+  color: white;
+  font-family: Arial, sans-serif;
+  padding: 20px;
+  max-width: 650px;
+  margin: auto;
+}
+h1 { color: #63a4ff; }
+.card {
+  background: #151f32;
+  padding: 20px;
+  border-radius: 15px;
+  margin-top: 20px;
+}
+label { display:block; margin-top:15px; }
+input, select {
+  width:100%;
+  padding:12px;
+  margin-top:7px;
+  box-sizing:border-box;
+  border-radius:8px;
+}
+button {
+  width:100%;
+  padding:15px;
+  margin-top:20px;
+  background:#3988ff;
+  color:white;
+  border:0;
+  border-radius:10px;
+  font-size:17px;
+}
+</style>
+</head>
+<body>
+<h1>Evidence Video Studio</h1>
+<p>Your personal video editing studio.</p>
+
+<div class="card">
+<h2>Upload video</h2>
+<label>API Key</label>
+<input id="key" type="password" placeholder="Your private API key">
+
+<label>Select video</label>
+<input id="video" type="file" accept="video/*">
+
+<label>Start (seconds)</label>
+<input id="start" type="number" value="0" min="0">
+
+<label>End (seconds)</label>
+<input id="end" type="number" min="0" placeholder="Optional">
+
+<label>Aspect ratio</label>
+<select id="aspect">
+<option value="original">Original</option>
+<option value="9:16">TikTok 9:16</option>
+<option value="1:1">Square</option>
+<option value="16:9">Landscape</option>
+</select>
+
+<label>Resolution</label>
+<select id="resolution">
+<option>720p</option>
+<option selected>1080p</option>
+<option value="4k">4K</option>
+</select>
+
+<label>FPS</label>
+<select id="fps">
+<option>24</option>
+<option>30</option>
+<option>50</option>
+<option>60</option>
+</select>
+
+<button onclick="editVideo()">Export video</button>
+<p id="status"></p>
+</div>
+
+<script>
+async function editVideo() {
+ const key=document.getElementById("key").value.trim();
+ const video=document.getElementById("video").files[0];
+ const status=document.getElementById("status");
+
+ if(!key || !video) {
+   status.textContent="Enter your API key and select a video.";
+   return;
+ }
+
+ const data=new FormData();
+ data.append("video",video);
+ data.append("start_seconds",document.getElementById("start").value);
+ const end=document.getElementById("end").value;
+ if(end!=="") data.append("end_seconds",end);
+ data.append("aspect",document.getElementById("aspect").value);
+ data.append("resolution",document.getElementById("resolution").value);
+ data.append("fps",document.getElementById("fps").value);
+
+ status.textContent="Processing video... Please wait.";
+
+ try {
+  const response=await fetch("/v1/edit",{
+   method:"POST",
+   headers:{"X-API-Key":key},
+   body:data
+  });
+
+  if(!response.ok) {
+   throw new Error("Server error: "+response.status);
+  }
+
+  const blob=await response.blob();
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;
+  link.download="evidence-video-studio.mp4";
+  link.click();
+  URL.revokeObjectURL(url);
+  status.textContent="Video exported successfully!";
+ } catch(error) {
+  status.textContent="Error: "+error.message;
+ }
+}
+</script>
+</body>
+</html>
