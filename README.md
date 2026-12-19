@@ -83,3 +83,18 @@ Audio assets can be uploaded using the existing project media endpoint, then pla
 - `DELETE /v1/projects/{project_id}/audio/{track_id}` — remove a track.
 
 Audio tracks are mixed together during project rendering, positioned by timeline start time, trimmed to their source range, and support volume (0–2) plus fade-in/fade-out (seconds). The output video is retained for its full duration even when an audio track ends earlier. The first version uses uploaded audio files; it does not yet duck music automatically under speech, extract source clip audio, or provide a waveform UI.
+
+
+### Captions and clip fades
+
+Upload an SRT file with `POST /v1/projects/{project_id}/media`, then attach it:
+- `PUT /v1/projects/{project_id}/captions` — JSON body: `{"media_id":"...","font_size":24,"position":"bottom"}`
+- `DELETE /v1/projects/{project_id}/captions` — remove burned-in captions.
+
+Captions are burned into the exported picture. SRT position can be top or bottom and font size can be set from 12 to 72.
+
+Video clip entries also accept `fade_in` and `fade_out` values in seconds (up to 10 seconds each, not longer than the clip). These fades go to/from black; they are not yet cross-dissolves between two clips.
+
+### Automated checks
+
+GitHub Actions runs Python compilation and the API test suite for feature branches and pull requests. Install local development dependencies with `pip install -r requirements-dev.txt`, then run `pytest -q`.
