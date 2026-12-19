@@ -74,6 +74,16 @@ class ClipCreate(BaseModel):
     track: int = Field(default=0, ge=0, le=20)
 
 
+class AudioTrackCreate(BaseModel):
+    media_id: str = Field(min_length=1, max_length=64)
+    start: float = Field(default=0, ge=0)
+    duration: float = Field(gt=0)
+    source_start: float = Field(default=0, ge=0)
+    volume: float = Field(default=1.0, ge=0, le=2)
+    fade_in: float = Field(default=0, ge=0, le=30)
+    fade_out: float = Field(default=0, ge=0, le=30)
+
+
 @router.post("/projects")
 def create_project(body: ProjectCreate, x_api_key: Optional[str] = Header(default=None)):
     _check_key(x_api_key)
@@ -230,6 +240,64 @@ def remove_timeline_clip(
     return {"timeline": project["timeline"], "project_version": project["version"]}
 
 
+@router.post("/projects/{project_id}/audio")
+def add_audio_track(
+    project_id: str,
+    body: AudioTrackCreate,
+    x_api_key: Optional[str] = Header(default=None),
+):
+    _check_key(x_api_key)
+    with _store_lock:
+        project = _read_project(project_id)
+        if not any(item["id"] == body.media_id for item in project["media"]):
+            raise HTTPException(404, "Media asset not found in this project.")
+        track = {
+            "id": uuid.uuid4().hex,
+            "media_id": body.media_id,
+            "start": body.start,
+            "duration": body.duration,
+            "source_start": body.source_start,
+            "volume": body.volume,
+            "fade_in": body.fade_in,
+            "fade_out": body.fade_out,
+        }
+        project["timeline"].setdefault("audio_tracks", []).append(track)
+        project["timeline"]["duration"] = max(
+            [clip["start"] + clip["duration"] for clip in project["timeline"].get("clips", [])]
+            + [item["start"] + item["duration"] for item in project["timeline"]["audio_tracks"]]
+            + [0]
+        )
+        project["updated_at"] = datetime.now(timezone.utc).isoformat()
+        project["version"] += 1
+        _write_project(project)
+    return {"audio_track": track, "timeline": project["timeline"], "project_version": project["version"]}
+
+
+@router.delete("/projects/{project_id}/audio/{track_id}")
+def remove_audio_track(
+    project_id: str,
+    track_id: str,
+    x_api_key: Optional[str] = Header(default=None),
+):
+    _check_key(x_api_key)
+    with _store_lock:
+        project = _read_project(project_id)
+        tracks = project["timeline"].setdefault("audio_tracks", [])
+        before = len(tracks)
+        project["timeline"]["audio_tracks"] = [track for track in tracks if track["id"] != track_id]
+        if len(project["timeline"]["audio_tracks"]) == before:
+            raise HTTPException(404, "Audio track not found.")
+        project["timeline"]["duration"] = max(
+            [clip["start"] + clip["duration"] for clip in project["timeline"].get("clips", [])]
+            + [item["start"] + item["duration"] for item in project["timeline"]["audio_tracks"]]
+            + [0]
+        )
+        project["updated_at"] = datetime.now(timezone.utc).isoformat()
+        project["version"] += 1
+        _write_project(project)
+    return {"timeline": project["timeline"], "project_version": project["version"]}
+
+
 @router.get("/projects/{project_id}/media/{media_id}")
 def download_project_media(
     project_id: str,
@@ -356,15 +424,65 @@ def render_project(
             "".join(f"file '{path.name}'\n" for path in segment_paths),
             encoding="utf-8",
         )
+        video_only_path = temp_dir / "video-only.mp4"
         _run_ffmpeg([
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "concat", "-safe", "1", "-i", str(concat_file),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart",
-            str(output_path),
+            str(video_only_path),
         ])
+
+        audio_tracks = project.get("timeline", {}).get("audio_tracks", [])
+        if audio_tracks:
+            if len(audio_tracks) > 20:
+                raise HTTPException(400, "A project can contain at most 20 audio tracks per render.")
+            audio_inputs = []
+            filters = []
+            for audio_index, track in enumerate(audio_tracks):
+                media = media_by_id.get(track.get("media_id"))
+                if not media:
+                    raise HTTPException(400, f"Audio track {audio_index + 1} refers to missing media.")
+                source = (MEDIA_DIR / media.get("storage_name", "")).resolve()
+                if source.parent != MEDIA_DIR.resolve() or not source.is_file():
+                    raise HTTPException(400, f"Audio source for track {audio_index + 1} is missing.")
+                start = float(track.get("start", 0))
+                duration = float(track.get("duration", 0))
+                source_start = float(track.get("source_start", 0))
+                volume = float(track.get("volume", 1))
+                fade_in = float(track.get("fade_in", 0))
+                fade_out = float(track.get("fade_out", 0))
+                if start < 0 or source_start < 0 or duration <= 0 or duration > 7200:
+                    raise HTTPException(400, f"Audio track {audio_index + 1} has an invalid trim range.")
+                if not 0 <= volume <= 2 or fade_in > duration or fade_out > duration:
+                    raise HTTPException(400, f"Audio track {audio_index + 1} has invalid volume or fade settings.")
+                audio_inputs.extend(["-ss", str(source_start), "-i", str(source)])
+                input_number = audio_index + 1
+                delay_ms = round(start * 1000)
+                chain = f"[{input_number}:a]atrim=duration={duration},asetpts=PTS-STARTPTS,volume={volume},adelay={delay_ms}:all=1"
+                if fade_in:
+                    chain += f",afade=t=in:st=0:d={fade_in}"
+                if fade_out:
+                    chain += f",afade=t=out:st={max(0, duration - fade_out)}:d={fade_out}"
+                label = f"a{audio_index}"
+                filters.append(chain + f"[{label}]")
+            mix_inputs = "".join(f"[a{i}]" for i in range(len(audio_tracks)))
+            filters.append(f"{mix_inputs}amix=inputs={len(audio_tracks)}:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]")
+            audio_output = temp_dir / "audio-mix.mp4"
+            _run_ffmpeg([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(video_only_path), *audio_inputs,
+                "-filter_complex", ";".join(filters),
+                "-map", "0:v:0", "-map", "[aout]",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                "-shortest", "-movflags", "+faststart", str(audio_output),
+            ])
+            final_path = audio_output
+        else:
+            final_path = video_only_path
+
         return FileResponse(
-            str(output_path),
+            str(final_path),
             media_type="video/mp4",
             filename=f"{project.get('name', 'evidence-project')}.mp4",
             background=BackgroundTask(shutil.rmtree, str(temp_dir), ignore_errors=True),
