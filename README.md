@@ -36,3 +36,29 @@ Pass the secret in the `X-API-Key` HTTP header.
 This is an early processing backend, not a complete CapCut replacement or ChatGPT connector yet. It does not yet implement a multi-clip timeline, transitions, background music mixing, auto-caption transcription, animated text templates, stickers, keyframes, or a graphical timeline. The `fade_out_seconds` field is reserved in this starter and needs duration-aware implementation before use.
 
 Render free instances have limited CPU, memory and ephemeral storage. Large files, 4K and 60 FPS may exceed the available resources. Do not upload sensitive footage until storage, deletion and access controls have been reviewed.
+
+
+## Project and timeline foundation (v0.3)
+
+The first multi-project foundation is now available:
+- Create, list, inspect and rename projects
+- Upload and retain multiple media assets per project
+- Add and remove timeline clip references with source in-points, timeline positions and track numbers
+- Read back project/timeline metadata over authenticated API endpoints
+
+All project endpoints use the same `X-API-Key` header as `/v1/edit`.
+
+### New endpoints
+- `POST /v1/projects` — JSON body: `{"name":"My project"}`
+- `GET /v1/projects` — list projects
+- `GET /v1/projects/{project_id}` — project and timeline
+- `PATCH /v1/projects/{project_id}` — JSON body: `{"name":"New name"}`
+- `POST /v1/projects/{project_id}/media` — multipart field `file`
+- `GET /v1/projects/{project_id}/media/{media_id}` — retrieve an uploaded asset
+- `POST /v1/projects/{project_id}/clips` — JSON body with `media_id`, `start`, `duration`, optional `source_start` and `track`
+- `DELETE /v1/projects/{project_id}/clips/{clip_id}` — remove a timeline clip
+
+### Storage and current limitations
+Project JSON is stored in `EVIDENCE_DATA_DIR` (default `./data`); uploaded media is stored in its `media` subdirectory. Configure a persistent Render disk and set `EVIDENCE_DATA_DIR` to its mount path before relying on projects surviving deploys/restarts. Without a persistent disk, local container storage may be lost.
+
+This is an API foundation, not yet a rendered multi-track timeline. Clip metadata is saved, but the current export endpoint still renders one uploaded video at a time. Audio-track editing, transitions, captions/transcription, render-from-project, project deletion and a ChatGPT action connector remain future work. Keep the API key private; this starter does not yet provide per-user accounts or project-level authorization.
