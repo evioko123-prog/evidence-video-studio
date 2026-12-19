@@ -94,9 +94,17 @@ def test_render_builds_mp4_and_mixes_audio(client, monkeypatch):
     clip = client.post(
         f"/v1/projects/{project['id']}/clips",
         headers=headers(),
-        json={"media_id": video["id"], "duration": 3},
+        json={"media_id": video["id"], "duration": 3, "fade_in": 0.5, "fade_out": 0.5},
     )
     assert clip.status_code == 200
+    captions = upload_media(client, project["id"], "captions.srt", b"1\\n00:00:00,000 --> 00:00:02,000\\nTest caption\\n")
+    caption_response = client.put(
+        f"/v1/projects/{project['id']}/captions",
+        headers=headers(),
+        json={"media_id": captions["id"], "font_size": 24, "position": "bottom"},
+    )
+    assert caption_response.status_code == 200
+
     track = client.post(
         f"/v1/projects/{project['id']}/audio",
         headers=headers(),
@@ -119,6 +127,8 @@ def test_render_builds_mp4_and_mixes_audio(client, monkeypatch):
     assert response.content == b"fake-mp4"
     assert len(commands) == 3
     assert any("amix=inputs=1" in str(command) for command in commands)
+    assert any("subtitles=filename=" in str(command) for command in commands)
+    assert any("fade=t=in" in str(command) and "fade=t=out" in str(command) for command in commands)
 
 
 def test_project_endpoints_require_api_key(client):
